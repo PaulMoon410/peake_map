@@ -1,0 +1,14 @@
+# .gitignore for peake_maps
+*.pyc
+__pycache__/
+*.db
+*.sqlite3
+.env
+*.env
+.DS_Store
+Thumbs.db
+.vscode/
+*.code-workspace
+*.swp
+*.bak
+*.tmp

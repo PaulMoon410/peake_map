@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Harford County Accident Map</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            background: #f4f6fa; 
+            margin: 0; 
+            padding: 0; 
+        }
+        .container { 
+            max-width: 1200px; 
+            margin: 20px auto; 
+            background: #fff; 
+            border-radius: 10px; 
+            box-shadow: 0 2px 12px #0001; 
+            padding: 24px; 
+        }
+        h1 { 
+            color: #2a3d5c; 
+            margin-bottom: 8px; 
+            text-align: center;
+        }
+        #map { 
+            height: 600px; 
+            width: 100%; 
+            border-radius: 8px; 
+            margin-bottom: 20px;
+        }
+        .form-container {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .form-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 10px;
+        }
+        .form-row input, .form-row textarea {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .btn { 
+            width: 100%;
+            padding: 12px; 
+            font-size: 1.1em; 
+            border: none; 
+            border-radius: 6px; 
+            background: #4267B2; 
+            color: #fff; 
+            cursor: pointer; 
+            transition: background 0.2s; 
+        }
+        .btn:hover { 
+            background: #365899; 
+        }
+        .legend {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            font-size: 14px;
+        }
+        .legend-item {
+            margin: 5px 0;
+        }
+        .legend-color {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            margin-right: 8px;
+            border-radius: 50%;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 10px;
+            border-radius: 4px;
+            display: none;
+        }
+        .status.success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+        .status.error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Harford County Accident Map</h1>
+        
+        <div class="form-container">
+            <h3>Report an Accident</h3>
+            <form id="accident-form">
+                <div class="form-row">
+                    <input type="number" id="lat" placeholder="Latitude" step="any" required>
+                    <input type="number" id="lng" placeholder="Longitude" step="any" required>
+                </div>
+                <div class="form-row">
+                    <input type="date" id="date" required>
+                    <input type="time" id="time">
+                </div>
+                <div class="form-row">
+                    <textarea id="description" placeholder="Description of accident" rows="3" required></textarea>
+                </div>
+                <button type="submit" class="btn">Submit Report</button>
+            </form>
+            <div id="status" class="status"></div>
+            <p style="font-size: 0.9em; color: #666; margin-top: 10px;">
+                Click on the map to automatically fill in coordinates, or enter them manually.
+            </p>
+        </div>
+
+        <div id="map"></div>
+        
+        <div class="legend">
+            <h4>Map Legend</h4>
+            <div class="legend-item">
+                <span class="legend-color" style="background-color: red;"></span>
+                User Reported Accidents
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background-color: orange;"></span>
+                Official Crash Reports (<span id="crash-count">Loading...</span> total)
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script>
+        // Backend API URL - YOUR HTTP SERVER (changed from HTTPS due to self-signed cert issues)
+        const API_BASE = 'http://74.208.146.37:5000';
+        
+        // Initialize map centered on Harford County
+        var map = L.map('map').setView([39.5362, -76.3526], 11);
+        
+        // Add tile layer
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        // Click handler to fill coordinates
+        map.on('click', function(e) {
+            document.getElementById('lat').value = e.latlng.lat.toFixed(6);
+            document.getElementById('lng').value = e.latlng.lng.toFixed(6);
+        });
+
+        // Show status message
+        function showStatus(message, isError = false) {
+            const status = document.getElementById('status');
+            status.textContent = message;
+            status.className = 'status ' + (isError ? 'error' : 'success');
+            status.style.display = 'block';
+            setTimeout(() => {
+                status.style.display = 'none';
+            }, 5000);
+        }
+
+        // Load and display crash data
+        function loadCrashData() {
+            fetch(`${API_BASE}/crashes`)
+                .then(response => response.json())
+                .then(data => {
+                    let crashCount = 0;
+                    data.forEach(crash => {
+                        var color = crash.type === 'user_report' ? 'red' : 'orange';
+                        var popupContent = '';
+                        
+                        if (crash.type === 'user_report') {
+                            popupContent = `
+                                <b>User Report</b><br>
+                                <b>Date:</b> ${crash.date || 'N/A'}<br>
+                                ${crash.time ? `<b>Time:</b> ${crash.time}<br>` : ''}
+                                <b>Description:</b> ${crash.description || 'No description'}
+                            `;
+                        } else {
+                            popupContent = `
+                                <b>Official Crash Report</b><br>
+                                <b>Report #:</b> ${crash.report_number}<br>
+                                <b>Date:</b> ${crash.date}<br>
+                                <b>Description:</b> ${crash.description}
+                            `;
+                            crashCount++;
+                        }
+                        
+                        L.circleMarker([crash.lat, crash.lng], {
+                            color: color,
+                            fillColor: color,
+                            fillOpacity: 0.7,
+                            radius: 6
+                        }).bindPopup(popupContent).addTo(map);
+                    });
+                    
+                    document.getElementById('crash-count').textContent = crashCount;
+                })
+                .catch(error => {
+                    console.error('Error loading crash data:', error);
+                    showStatus('Error loading crash data. Please try again later.', true);
+                });
+        }
+
+        // Form submission
+        document.getElementById('accident-form').addEventListener('submit', function(e) {
+            e.preventDefault();
+            
+            var data = {
+                lat: parseFloat(document.getElementById('lat').value),
+                lng: parseFloat(document.getElementById('lng').value),
+                date: document.getElementById('date').value,
+                time: document.getElementById('time').value,
+                description: document.getElementById('description').value
+            };
+            
+            fetch(`${API_BASE}/report`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(data)
+            })
+            .then(response => response.json())
+            .then(result => {
+                showStatus('Report submitted successfully!');
+                // Clear form
+                document.getElementById('accident-form').reset();
+                // Reload map data
+                map.eachLayer(layer => {
+                    if (layer instanceof L.CircleMarker) {
+                        map.removeLayer(layer);
+                    }
+                });
+                loadCrashData();
+            })
+            .catch(error => {
+                console.error('Error submitting report:', error);
+                showStatus('Error submitting report. Please try again.', true);
+            });
+        });
+
+        // Load crash data on page load
+        loadCrashData();
+    </script>
+</body>
+</html>
